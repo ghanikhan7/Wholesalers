@@ -23,6 +23,10 @@ npm run db:migrate:postgres
 npm run db:seed
 ```
 
+## Vercel deployment
+
+The production app requires a persistent PostgreSQL database; Vercel's serverless filesystem cannot store the local `.data` database. Attach a PostgreSQL provider to the Vercel project and set `DATABASE_URL` for Production (and Preview if needed). The URL must allow schema migrations during the build. Vercel Postgres connection variables (`POSTGRES_PRISMA_URL`, `POSTGRES_URL`, and `POSTGRES_URL_NON_POOLING`) are also recognized; the non-pooling URL is preferred for migrations. On each build, the app applies pending migrations and inserts/refreshes the documented demo records. Without a database URL the build warns and skips setup, and database-backed routes cannot run.
+
 Local development uses PGlite, an embedded PostgreSQL engine. The PostgreSQL adapter is used when `DATABASE_URL` is set. Product images are stored locally in `public/images`; see [image credits](public/image-credits.md).
 
 ## Demo sign-ins

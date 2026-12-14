@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaPGlite } from "pglite-prisma-adapter";
 import { PrismaClient } from "@/src/generated/prisma/client";
+import { getDatabaseUrl } from "@/src/lib/database-url";
 
 const globalForPrisma = globalThis as typeof globalThis & {
   meridianPrisma?: PrismaClient;
@@ -14,9 +15,15 @@ async function createClient() {
   if (globalForPrisma.meridianPrisma) return globalForPrisma.meridianPrisma;
 
   let adapter;
-  if (process.env.DATABASE_URL) {
-    adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+  const databaseUrl = getDatabaseUrl();
+  if (databaseUrl) {
+    adapter = new PrismaPg({ connectionString: databaseUrl });
   } else {
+    if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+      throw new Error(
+        "A persistent PostgreSQL database is required in production. Set DATABASE_URL or a Vercel Postgres URL before deploying.",
+      );
+    }
     const dataDirectory = join(process.cwd(), ".data");
     await mkdir(dataDirectory, { recursive: true });
     const pg = new PGlite(join(dataDirectory, "postgres"));
