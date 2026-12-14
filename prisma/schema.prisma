@@ -1,0 +1,337 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  SUPER_ADMIN
+  SALES_MANAGER
+  SALES_REPRESENTATIVE
+  OPERATIONS_STAFF
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model User {
+  id             String        @id @default(cuid())
+  name           String
+  email          String        @unique
+  passwordHash   String
+  role           Role          @default(SALES_REPRESENTATIVE)
+  active         Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  sessions       Session[]
+  leads          Lead[]        @relation("LeadOwner")
+  tasks          Task[]        @relation("TaskOwner")
+  activities     Activity[]
+  auditLogs      AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model Customer {
+  id                 String      @id @default(cuid())
+  companyName        String
+  contactName        String
+  email              String?
+  phone              String?
+  whatsapp           String?
+  country            String      @default("Saudi Arabia")
+  city               String?
+  businessType       String?
+  taxRegistration    String?
+  address            String?
+  notes              String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  leads              Lead[]
+  enquiries          WebsiteEnquiry[]
+  quotations         Quotation[]
+  orders             Order[]
+  activities         Activity[]
+  tasks              Task[]
+
+  @@index([companyName])
+  @@index([email])
+}
+
+model Lead {
+  id             String      @id @default(cuid())
+  companyName    String
+  contactName    String
+  email          String?
+  phone          String?
+  city           String?
+  country        String      @default("Saudi Arabia")
+  source         String      @default("Manual")
+  status         LeadStatus  @default(NEW)
+  priority       Priority    @default(MEDIUM)
+  followUpAt     DateTime?
+  notes          String?
+  customerId     String?
+  customer       Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  websiteEnquiry WebsiteEnquiry?
+  assignedToId   String?
+  assignedTo     User?       @relation("LeadOwner", fields: [assignedToId], references: [id], onDelete: SetNull)
+  deletedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([status, createdAt])
+  @@index([assignedToId, followUpAt])
+  @@index([deletedAt])
+}
+
+model WebsiteEnquiry {
+  id             String     @id @default(cuid())
+  companyName    String
+  contactName    String
+  email          String
+  phone          String
+  city           String?
+  category       String?
+  message        String
+  customerId     String?
+  customer       Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  leadId         String?    @unique
+  lead           Lead?      @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  ipHash         String?
+  createdAt      DateTime   @default(now())
+
+  @@index([createdAt])
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  nameAr      String
+  description String?
+  image       String?
+  active      Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Product {
+  id             String          @id @default(cuid())
+  sku            String          @unique
+  name           String
+  nameAr         String
+  description    String
+  descriptionAr  String
+  image          String?
+  unit           String          @default("case")
+  wholesalePrice Decimal         @db.Decimal(12, 2)
+  moq            Int             @default(1)
+  stockQuantity  Int             @default(0)
+  lowStockAt     Int             @default(10)
+  active         Boolean         @default(true)
+  categoryId     String
+  category       Category        @relation(fields: [categoryId], references: [id])
+  quoteItems     QuotationItem[]
+  orderItems     OrderItem[]
+  stockMovements StockMovement[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([categoryId, active])
+  @@index([name])
+}
+
+model Quotation {
+  id           String         @id @default(cuid())
+  reference    String         @unique
+  customerId   String
+  customer     Customer       @relation(fields: [customerId], references: [id])
+  status       QuoteStatus    @default(DRAFT)
+  currency     String         @default("SAR")
+  subtotal     Decimal        @db.Decimal(12, 2)
+  discount     Decimal        @db.Decimal(12, 2) @default(0)
+  taxRate      Decimal        @db.Decimal(5, 2) @default(0)
+  taxAmount    Decimal        @db.Decimal(12, 2)
+  total        Decimal        @db.Decimal(12, 2)
+  expiresAt    DateTime
+  notes        String?
+  items        QuotationItem[]
+  order        Order?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model QuotationItem {
+  id          String     @id @default(cuid())
+  quotationId String
+  quotation   Quotation  @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product    @relation(fields: [productId], references: [id])
+  name        String
+  sku         String
+  quantity    Int
+  unitPrice   Decimal    @db.Decimal(12, 2)
+  lineTotal   Decimal    @db.Decimal(12, 2)
+}
+
+model Order {
+  id             String       @id @default(cuid())
+  reference      String       @unique
+  customerId     String
+  customer       Customer     @relation(fields: [customerId], references: [id])
+  quotationId    String?      @unique
+  quotation      Quotation?   @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  status         OrderStatus  @default(PENDING)
+  currency       String       @default("SAR")
+  subtotal       Decimal      @db.Decimal(12, 2)
+  total          Decimal      @db.Decimal(12, 2)
+  items          OrderItem[]
+  history        OrderHistory[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  name      String
+  sku       String
+  quantity  Int
+  unitPrice Decimal  @db.Decimal(12, 2)
+  lineTotal Decimal  @db.Decimal(12, 2)
+}
+
+model OrderHistory {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model StockMovement {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity    Int
+  reason      String
+  reference   String?
+  createdAt   DateTime @default(now())
+
+  @@index([productId, createdAt])
+}
+
+model Task {
+  id           String     @id @default(cuid())
+  title        String
+  description  String?
+  status       TaskStatus @default(TODO)
+  priority     Priority   @default(MEDIUM)
+  dueAt        DateTime
+  customerId   String?
+  customer     Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  assignedToId String?
+  assignedTo   User?      @relation("TaskOwner", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([status, dueAt])
+  @@index([assignedToId, dueAt])
+}
+
+model Activity {
+  id         String   @id @default(cuid())
+  kind       String
+  title      String
+  details    String?
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([customerId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String
+  entity     String
+  entityId   String?
+  detail     String?
+  createdAt  DateTime @default(now())
+
+  @@index([entity, entityId, createdAt])
+  @@index([createdAt])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

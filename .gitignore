@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.data/
+src/generated/prisma/
+.env
+.env.local
+*.log
+*.tsbuildinfo
+coverage/
+next-env.d.ts
