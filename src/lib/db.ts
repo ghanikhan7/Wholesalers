@@ -1,30 +1,35 @@
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdir, readFile } from "node:fs/promises";
-import { PGlite } from "@electric-sql/pglite";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaPGlite } from "pglite-prisma-adapter";
 import { PrismaClient } from "@/src/generated/prisma/client";
 import { getDatabaseUrl } from "@/src/lib/database-url";
+import { seedDemoData } from "@/src/lib/seed-data";
 
 const globalForPrisma = globalThis as typeof globalThis & {
   meridianPrisma?: PrismaClient;
   meridianPrismaPromise?: Promise<PrismaClient>;
 };
 
+export function isEphemeralDemoDb() {
+  return Boolean((process.env.VERCEL || process.env.NODE_ENV === "production") && !getDatabaseUrl());
+}
+
 async function createClient() {
   if (globalForPrisma.meridianPrisma) return globalForPrisma.meridianPrisma;
 
   let adapter;
+  let needsAutoSeed = false;
   const databaseUrl = getDatabaseUrl();
   if (databaseUrl) {
     adapter = new PrismaPg({ connectionString: databaseUrl });
   } else {
-    if (process.env.VERCEL || process.env.NODE_ENV === "production") {
-      throw new Error(
-        "A persistent PostgreSQL database is required in production. Set DATABASE_URL or a Vercel Postgres URL before deploying.",
-      );
-    }
-    const dataDirectory = join(process.cwd(), ".data");
+    const [{ PGlite }, { PrismaPGlite }] = await Promise.all([
+      import("@electric-sql/pglite"),
+      import("pglite-prisma-adapter"),
+    ]);
+    const ephemeral = isEphemeralDemoDb();
+    const dataDirectory = ephemeral ? join(tmpdir(), "meridian-data") : join(process.cwd(), ".data");
     await mkdir(dataDirectory, { recursive: true });
     const pg = new PGlite(join(dataDirectory, "postgres"));
     await pg.waitReady;
@@ -34,16 +39,28 @@ async function createClient() {
       const migration = await readFile(join(process.cwd(), "prisma", "migrations", "20261213000000_initial", "migration.sql"), "utf8");
       await pg.exec(migration);
       await pg.query('INSERT INTO "_MeridianMigration" ("name") VALUES ($1)', ["20261213000000_initial"]);
+      if (ephemeral) needsAutoSeed = true;
+    } else if (ephemeral) {
+      const existingUsers = await pg.query<{ count: string }>('SELECT COUNT(*)::text AS count FROM "User"');
+      if (Number(existingUsers.rows[0]?.count ?? 0) === 0) needsAutoSeed = true;
     }
     adapter = new PrismaPGlite(pg);
   }
 
   const client = new PrismaClient({ adapter });
-  if (process.env.NODE_ENV !== "production") globalForPrisma.meridianPrisma = client;
+  if (needsAutoSeed) {
+    await seedDemoData(client, { clearExisting: false });
+  }
+  globalForPrisma.meridianPrisma = client;
   return client;
 }
 
 export function getDb() {
-  globalForPrisma.meridianPrismaPromise ??= createClient();
+  if (!globalForPrisma.meridianPrismaPromise) {
+    globalForPrisma.meridianPrismaPromise = createClient().catch((error) => {
+      globalForPrisma.meridianPrismaPromise = undefined;
+      throw error;
+    });
+  }
   return globalForPrisma.meridianPrismaPromise;
 }

@@ -129,7 +129,8 @@ See `.env.example`:
 
 ## Vercel Deployment
 
-Production requires a persistent PostgreSQL database (Vercel's serverless filesystem cannot persist `.data/postgres`). Attach a PostgreSQL provider and configure `DATABASE_URL` (or Vercel Postgres variables). During `npm run build`, `scripts/prepare-production-database.mjs` automatically applies pending Prisma migrations and runs the idempotent demo seed.
+- **Zero-config demo mode**: Without `DATABASE_URL`, Vercel deployments automatically run an auto-seeded ephemeral PGlite database in `/tmp` with signed JWT session cookies (`jose`), so the public site and CRM work immediately out of the box (data resets on serverless cold starts).
+- **Persistent production mode**: Attach a PostgreSQL provider and configure `DATABASE_URL` (or Vercel Postgres variables `POSTGRES_PRISMA_URL`, `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`). During `npm run build`, `scripts/prepare-production-database.mjs` automatically applies pending Prisma migrations and runs the idempotent demo seed, and sessions switch to database-backed storage.
 
 ---
 
